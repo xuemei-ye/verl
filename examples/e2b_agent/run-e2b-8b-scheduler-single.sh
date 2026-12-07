@@ -99,10 +99,12 @@ AB_ROOT="${EXPERIMENT_ROOT}/e2b-scheduler-split-${AB_RUN_ID}"
 RUN_ROOT="${AB_ROOT}/${SCHEDULER_POLICY}"
 RESULT_FILE="${RUN_ROOT}/result.env"
 
-# Ray logs and object spilling no longer share one directory. RAY_SPILL_ROOT
-# should point to a large node-local disk when the platform provides one.
+# Ray logs and object spilling use different per-run directories on the
+# container-local overlay filesystem. This avoids the shared /root/work mount,
+# which can remain above Ray's 95% full threshold even with substantial free
+# space. Override RAY_SPILL_ROOT only with another large node-local filesystem.
 RAY_TEMP_ROOT="${RAY_TEMP_ROOT:-/tmp/ray-e2b-sessions}"
-RAY_SPILL_ROOT="${RAY_SPILL_ROOT:-/root/work/yexuemei/ray-spill}"
+RAY_SPILL_ROOT="${RAY_SPILL_ROOT:-/tmp/ray-e2b-spill}"
 RAY_TEMP_DIR="${RAY_TEMP_ROOT}/${AB_RUN_ID}-${SCHEDULER_POLICY}-rank0"
 RAY_SPILL_DIR="${RAY_SPILL_ROOT}/${AB_RUN_ID}-${SCHEDULER_POLICY}-rank0"
 MIN_RAY_FREE_GB="${MIN_RAY_FREE_GB:-500}"
@@ -151,8 +153,8 @@ check_free_space "${RAY_SPILL_ROOT}" "Ray spill filesystem"
 TEMP_DEVICE="$(df -P "${RAY_TEMP_ROOT}" | awk 'NR == 2 {print $1}')"
 SPILL_DEVICE="$(df -P "${RAY_SPILL_ROOT}" | awk 'NR == 2 {print $1}')"
 if [ "${TEMP_DEVICE}" = "${SPILL_DEVICE}" ]; then
-  echo "WARNING: Ray session and spill directories are on the same filesystem: ${TEMP_DEVICE}" >&2
-  echo "Set RAY_SPILL_ROOT to a large node-local disk when available." >&2
+  echo "INFO: Ray session and spill use separate directories on local filesystem: ${TEMP_DEVICE}"
+  echo "Per-run cleanup and the free-space guard remain enabled."
 fi
 
 RAYSTART_LOG="${AB_ROOT}/logs/raystart-${SCHEDULER_POLICY}.launcher.log"
