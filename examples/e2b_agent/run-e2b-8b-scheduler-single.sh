@@ -38,7 +38,12 @@ export E2B_API_KEY
 
 : "${SCHEDULER_POLICY:?SCHEDULER_POLICY must be static_lane or bubble_fill}"
 case "${SCHEDULER_POLICY}" in
-  static_lane|bubble_fill) ;;
+  static_lane)
+    POLICY_TAG=sl
+    ;;
+  bubble_fill)
+    POLICY_TAG=bf
+    ;;
   *)
     echo "Unsupported SCHEDULER_POLICY=${SCHEDULER_POLICY}" >&2
     exit 2
@@ -99,14 +104,16 @@ AB_ROOT="${EXPERIMENT_ROOT}/e2b-scheduler-split-${AB_RUN_ID}"
 RUN_ROOT="${AB_ROOT}/${SCHEDULER_POLICY}"
 RESULT_FILE="${RUN_ROOT}/result.env"
 
-# Ray logs and object spilling use different per-run directories on the
+# Ray logs and object spilling use different directories on the
 # container-local overlay filesystem. This avoids the shared /root/work mount,
 # which can remain above Ray's 95% full threshold even with substantial free
-# space. Override RAY_SPILL_ROOT only with another large node-local filesystem.
-RAY_TEMP_ROOT="${RAY_TEMP_ROOT:-/tmp/ray-e2b-sessions}"
-RAY_SPILL_ROOT="${RAY_SPILL_ROOT:-/tmp/ray-e2b-spill}"
-RAY_TEMP_DIR="${RAY_TEMP_ROOT}/${AB_RUN_ID}-${SCHEDULER_POLICY}-rank0"
-RAY_SPILL_DIR="${RAY_SPILL_ROOT}/${AB_RUN_ID}-${SCHEDULER_POLICY}-rank0"
+# space. Ray's AF_UNIX socket path is limited to 107 bytes, so the local paths
+# must remain short; the full run ID is retained only in the shared output path.
+# Override RAY_SPILL_ROOT only with another large node-local filesystem.
+RAY_TEMP_ROOT="${RAY_TEMP_ROOT:-/tmp/r}"
+RAY_SPILL_ROOT="${RAY_SPILL_ROOT:-/tmp/rs}"
+RAY_TEMP_DIR="${RAY_TEMP_ROOT}/${POLICY_TAG}"
+RAY_SPILL_DIR="${RAY_SPILL_ROOT}/${POLICY_TAG}"
 MIN_RAY_FREE_GB="${MIN_RAY_FREE_GB:-200}"
 KEEP_RAY_TEMP="${KEEP_RAY_TEMP:-0}"
 
@@ -116,6 +123,12 @@ mkdir -p \
   "${RUN_ROOT}/checkpoints" \
   "${RAY_TEMP_ROOT}" \
   "${RAY_SPILL_ROOT}"
+
+if [ "${#RAY_TEMP_DIR}" -gt 32 ]; then
+  echo "RAY_TEMP_DIR is too long for Ray AF_UNIX sockets: ${RAY_TEMP_DIR}" >&2
+  echo "Use a shorter RAY_TEMP_ROOT, for example /tmp/r" >&2
+  exit 2
+fi
 
 if [ -e "${RESULT_FILE}" ]; then
   echo "Policy result already exists: ${RESULT_FILE}" >&2
@@ -203,13 +216,17 @@ cleanup_ray_dir "${RAY_SPILL_DIR}" "${RAY_SPILL_ROOT}"
 mkdir -p "${RAY_TEMP_DIR}" "${RAY_SPILL_DIR}"
 
 echo "===== Start isolated Ray head ====="
-ray start \
+if ! ray start \
   --head \
   --port=6379 \
   --temp-dir="${RAY_TEMP_DIR}" \
   --object-spilling-directory="${RAY_SPILL_DIR}" \
   --dashboard-host=0.0.0.0 \
-  > "${RAYSTART_LOG}" 2>&1
+  > "${RAYSTART_LOG}" 2>&1; then
+  echo "Ray start failed; launcher log follows:" >&2
+  cat "${RAYSTART_LOG}" >&2
+  exit 4
+fi
 
 export RAY_ADDRESS="${RAY_HEAD_ADDRESS}"
 
