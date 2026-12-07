@@ -51,7 +51,7 @@ TRAIN_FILE="${TRAIN_FILE:-/root/work/yexuemei/data/e2b-agent-gsm8k-full/train-fu
 VAL_FILE="${VAL_FILE:-/root/work/yexuemei/data/e2b-agent-gsm8k-full/test-full-fixed.parquet}"
 TOOL_CONFIG="${TOOL_CONFIG:-/root/work/yexuemei/verl/examples/e2b_agent/tool_config.yaml}"
 
-TARGET_STEPS="${TARGET_STEPS:-5}"
+TARGET_STEPS="${TARGET_STEPS:-10}"
 TRAIN_BATCH_SIZE="${TRAIN_BATCH_SIZE:-16}"
 PPO_MINI_BATCH_SIZE="${PPO_MINI_BATCH_SIZE:-${TRAIN_BATCH_SIZE}}"
 ROLLOUT_N="${ROLLOUT_N:-8}"
